@@ -30,6 +30,94 @@
     hint_text_color: 0.5, 0.5, 0.5, 1
     padding: dp(10), dp(7)
 
+<ShopLayout>:
+    orientation: 'vertical'
+    padding: dp(10)
+    spacing: dp(8)
+    BoxLayout:
+        size_hint_y: None
+        height: dp(30)
+        Label:
+            text: root.message
+            text_size: self.size
+            halign: 'left'
+            valign: 'middle'
+        Label:
+            text: root.credits_text
+            text_size: self.size
+            halign: 'right'
+            valign: 'middle'
+            bold: True
+            font_size: sp(18)
+    ScrollView:
+        scroll_type: ["content", "bars"]
+        bar_width: dp(12)
+        effect_cls: "ScrollEffect"
+        GridLayout:
+            id: offers
+            cols: max(1, int(self.width / dp(300)))
+            size_hint_y: None
+            height: self.minimum_height
+            row_default_height: dp(250)
+            row_force_default: True
+            spacing: dp(10)
+            padding: [0, 0, dp(16), 0]
+
+<ShopCard>:
+    orientation: 'vertical'
+    padding: dp(10)
+    spacing: dp(8)
+    canvas.before:
+        Color:
+            rgba: (0.15, 0.15, 0.15, 1)
+        Rectangle:
+            pos: self.pos
+            size: self.size
+    BoxLayout:
+        size_hint_y: None
+        height: dp(64)
+        spacing: dp(10)
+        BoxLayout:
+            id: icon_area
+            size_hint_x: None
+            width: dp(64)
+        BoxLayout:
+            orientation: 'vertical'
+            Label:
+                text: root.item_name
+                text_size: self.size
+                halign: 'left'
+                valign: 'middle'
+                bold: True
+                shorten: True
+                shorten_from: 'right'
+            Label:
+                text: root.category
+                text_size: self.size
+                halign: 'left'
+                valign: 'middle'
+                color: (0.7, 0.7, 0.7, 1)
+    Label:
+        text: root.description
+        text_size: self.size
+        halign: 'left'
+        valign: 'top'
+        font_size: sp(13)
+        shorten: False
+    ShopBuyButton:
+        id: buy_button
+        size_hint_y: None
+        height: dp(36)
+
+<ShopIconPlaceholder>:
+    font_size: sp(28)
+    canvas.before:
+        Color:
+            rgba: (0.25, 0.25, 0.25, 1)
+        Rectangle:
+            pos: self.pos
+            size: self.size
+
 <MultiCampaignLayout>
     cols: 1
     size_hint_y: None

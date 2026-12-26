@@ -140,6 +140,8 @@ class SC2World(World):
         self.mutator_trap_item_order: list [str] = []
         self.mutation_rate_order: list [str] = []
         self.remove_kerrigan_items = False
+        self.left_out_items: Counter[str] = Counter()
+        """Items that could have been in the item pool, but didn't fit"""
 
     def create_item(self, name: str) -> StarcraftItem:
         data = item_tables.item_table[name]
@@ -1170,7 +1172,15 @@ def prune_item_pool(
         pool.append(ap_item)
 
     fill_pool_with_kerrigan_levels(world, pool, remove_kerrigan_items)
+    # Copy the list, as the items' flags are modified by filtering
+    candidates = list(pool)
     filtered_pool = filter_items(world, world.location_cache, pool)
+    kept_items = {id(item) for item in filtered_pool}
+    world.left_out_items = Counter(
+        item.name for item in candidates
+        if id(item) not in kept_items
+        and ItemFilterFlags.UserExcluded not in item.filter_flags
+    )
     return filtered_pool
 
 
@@ -1203,6 +1213,8 @@ def prune_fillers(world: SC2World, remove_kerrigan_items: bool):
         or (world.options.take_over_ai_allies and (MissionFlag.AiProtossAlly in mission_flags))
     )
     generic_upgrade_research = world.options.generic_upgrade_research
+    if not world.options.enable_shop:
+        world.filler_items_distribution.pop(item_names.CREDITS, 0)
     if not include_protoss:
         world.filler_items_distribution.pop(item_names.SHIELD_REGENERATION, 0)
     if remove_kerrigan_items:

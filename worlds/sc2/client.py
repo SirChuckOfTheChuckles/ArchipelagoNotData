@@ -48,6 +48,7 @@ from .mission_order.entry_rules import SubRuleRuleData, CountMissionsRuleData, M
 from .tables import HeroFlag
 from .apclient.transfer_data import worker_units
 from .apclient import banks, user_paths, game_client, client_settings, setting_types
+from .apclient.shop import OfferStatus, Shop
 from .apclient.failable import Error
 
 import nest_asyncio
@@ -68,7 +69,7 @@ from NetUtils import (
 from MultiServer import mark_raw
 
 if TYPE_CHECKING:
-    from .slot_data_config import Sc2SlotDataDict, Sc2SlotDataDictV3
+    from .slot_data_config import Sc2SlotDataDict, Sc2SlotDataDictV3, ShopSlotData
 
 
 sc2_logger = logging.getLogger("Starcraft2")
@@ -88,6 +89,10 @@ TRADE_DATASTORAGE_SLOT = "slot_" # + Slot
 TRADE_DATASTORAGE_LOCK = "_lock"
 TRADE_LOCK_TIME = 5 # Time in seconds that the DataStorage may be considered safe to edit
 TRADE_LOCK_WAIT_LIMIT = 540000 / 1.4 # Time in ms that the client may spend trying to get a lock (540000 = 9 minutes, 1.4 is 'faster' game speed's time scale)
+
+# Shop
+SHOP_DATASTORAGE_OFFERS = "SC2_ShopOffers_" # + Team + _ + Slot
+SHOP_DATASTORAGE_PURCHASES = "SC2_ShopPurchases_" # + Team + _ + Slot
 
 # Games
 STARCRAFT2 = "Starcraft 2"
@@ -969,6 +974,11 @@ class SC2Context(CommonContext):
         self.void_duplicate_level: int = -1
         self.nydus_network_level: int = -1
         self.detector_items = DetectorItems.option_disabled
+        self.shop: Shop | None = None
+        self.shop_loaded: bool = False  # offers and purchases were received from the server
+        self.shop_requested_roll: int = -1
+        self.shop_pending_purchase: str = ""
+        self.pending_tech_update: bool = False  # owned items changed without receiving an item
 
     async def server_auth(self, password_requested: bool = False) -> None:
         self.game = STARCRAFT2
@@ -995,6 +1005,12 @@ class SC2Context(CommonContext):
 
     def trade_storage_slot(self) -> str:
         return f"{TRADE_DATASTORAGE_SLOT}{self.slot}"
+
+    def shop_storage_offers(self) -> str:
+        return f"{SHOP_DATASTORAGE_OFFERS}{self.team}_{self.slot}"
+
+    def shop_storage_purchases(self) -> str:
+        return f"{SHOP_DATASTORAGE_PURCHASES}{self.team}_{self.slot}"
 
     def unpack_hero_presence(self, slot_data: Mapping[str, str | int]) -> dict[SC2Mission, int]:
         result: dict[SC2Mission, int] = {}
@@ -1289,14 +1305,99 @@ class SC2Context(CommonContext):
             self.plando_locations = slot_data.get("plando_locations", [])
 
             self.build_location_to_mission_mapping()
+            self.set_up_shop(slot_data.get("shop"))
 
             # Looks for the required maps and mods for SC2.
             pool.submit(check_mod_install, self)
 
         elif cmd == "SetReply":
-            # Currently can only be Void Trade reply
-            self.trade_latest_reply = args
-            self.trade_reply_event.set()
+            if args["key"] == self.trade_storage_team():
+                self.trade_latest_reply = args
+                self.trade_reply_event.set()
+            elif self.shop is not None and args["key"] == self.shop_storage_offers():
+                self.shop.load_offers(args["value"])
+            elif self.shop is not None and args["key"] == self.shop_storage_purchases():
+                self.load_shop_purchases(args["value"])
+
+        elif cmd == "Retrieved":
+            if self.shop is not None and self.shop_storage_offers() in args["keys"]:
+                self.shop.load_offers(args["keys"][self.shop_storage_offers()])
+                self.shop.load_purchases(args["keys"][self.shop_storage_purchases()])
+                self.shop_loaded = True
+                self.refresh_owned_items()
+
+        if cmd in ("Connected", "ReceivedItems", "RoomUpdate", "Retrieved"):
+            self.update_shop()
+
+    def set_up_shop(self, shop_data: 'ShopSlotData | None') -> None:
+        self.shop = None
+        self.shop_loaded = False
+        self.shop_requested_roll = -1
+        self.shop_pending_purchase = ""
+        if shop_data is None:
+            return
+        self.shop = Shop(shop_data, f"{self.world_id}:{self.team}:{self.slot}")
+        # The current values arrive in a Retrieved package, both here and after reconnecting
+        self.set_notify(self.shop_storage_offers(), self.shop_storage_purchases())
+
+    def update_shop(self) -> None:
+        """Updates the shop with the latest progress, and replaces its offers if a mission was beaten"""
+        if self.shop is None:
+            return
+        previously_replaced = self.shop.replaced_items()
+        self.shop.enable_morphling = self.enable_morphling
+        self.shop.received = collections.Counter(network_item.item for network_item in self.items_received)
+        self.shop.missions_beaten = self.missions_beaten_count()
+        if not self.shop_loaded:
+            return
+        for item_id in (self.shop.replaced_items() - previously_replaced).elements():
+            sc2_logger.info(
+                f"{self.item_names.lookup_in_game(item_id)} was already bought from the shop. "
+                f"Received {self.shop.slot_data['credits_per_item']} Credits instead."
+            )
+        if self.shop.needs_new_offers() and self.shop_requested_roll != self.shop.missions_beaten:
+            self.shop_requested_roll = self.shop.missions_beaten
+            async_start(self.send_msgs([{
+                "cmd": "Set",
+                "key": self.shop_storage_offers(),
+                "default": {},
+                "want_reply": True,
+                "operations": [{"operation": "replace", "value": self.shop.create_offers()}],
+            }]))
+
+    def buy_shop_item(self, slot: int) -> None:
+        if (self.shop is None
+            or not self.shop_loaded
+            or self.shop_pending_purchase
+            or self.shop.offers is None
+            or self.shop.get_status(slot) != OfferStatus.AVAILABLE
+        ):
+            return
+        # Wait for the server to confirm, so that credits can't be spent twice
+        self.shop_pending_purchase = self.shop.purchase_key(slot)
+        async_start(self.send_msgs([{
+            "cmd": "Set",
+            "key": self.shop_storage_purchases(),
+            "default": {},
+            "want_reply": True,
+            "operations": [{"operation": "update", "value": self.shop.create_purchase(slot)}],
+        }]))
+
+    def load_shop_purchases(self, purchases: dict[str, list[int]]) -> None:
+        assert self.shop is not None
+        new_purchases = [purchase for key, purchase in purchases.items() if key not in self.shop.purchases]
+        self.shop.load_purchases(purchases)
+        if self.shop_pending_purchase in purchases:
+            self.shop_pending_purchase = ""
+        for item_id, price in new_purchases:
+            sc2_logger.info(f"Bought {self.item_names.lookup_in_game(item_id)} for {price} Credits.")
+        self.refresh_owned_items()
+
+    def refresh_owned_items(self) -> None:
+        """Applies bought items to the running mission and the mission table"""
+        self.pending_tech_update = True
+        if self.ui:
+            self.ui.pending_redraw = True
 
     @staticmethod
     def parse_mission_info(mission_info: dict[str, Any]) -> MissionInfo:
@@ -1470,6 +1571,9 @@ class SC2Context(CommonContext):
 
     def is_mission_completed(self, mission_id: int) -> bool:
         return get_location_id(mission_id, 0) in self.checked_locations
+
+    def missions_beaten_count(self) -> int:
+        return len([location for location in self.checked_locations if location % VICTORY_MODULO == 0])
 
     def get_unfinished_missions(self) -> tuple[list [int], set[int], set[int]]:
         mission_info = calc_unfinished_nodes(self)
@@ -1854,9 +1958,12 @@ def calc_available_nodes(ctx: SC2Context) -> tuple[list[int], dict[int, list[int
 
 
 def compute_received_items(ctx: SC2Context) -> collections.Counter[int]:
+    """Counts received items, including items bought from the shop"""
     received_items: collections.Counter[int] = collections.Counter()
     for network_item in ctx.items_received:
         received_items[network_item.item] += 1
+    if ctx.shop is not None:
+        received_items += ctx.shop.extra_items()
     return received_items
 
 

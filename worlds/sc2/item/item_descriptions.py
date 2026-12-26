@@ -650,6 +650,7 @@ item_descriptions = {
     item_names.MAX_SUPPLY: "Increases the maximum supply cap for all missions.",
     item_names.MINERAL_FIELD_SIZE: "Mineral Fields yield more minerals.",
     item_names.VESPENE_GEYSER_SIZE: "Vespene Geysers yield more vespene gas.",
+    item_names.CREDITS: "Currency spent in the StarCraft 2 Shop tab of the client.",
     item_names.MUTATOR_GHOST_SPAWN: inspect.cleandoc("""
         Mutator
 

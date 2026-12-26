@@ -24,7 +24,7 @@ from .mission_tables import (
 from . import locations
 from .mission_groups import mission_groups, MissionGroupNames
 from .mission_order.options import CustomMissionOrder
-from .tables import HeroOptions, StabilityOptions, mutators
+from .tables import HeroOptions, ShopCategories, StabilityOptions, mutators
 
 if TYPE_CHECKING:
     from worlds.AutoWorld import World
@@ -1756,6 +1756,7 @@ class FillerItemsDistribution(ItemDict):
     Controls the relative probability of each filler item being generated over others.
     Items that are bound to specific race or option are automatically eliminated.
     Kerrigan levels generated this way don't go against Kerrigan level item sum
+    Credits are only generated if the shop is enabled
     """
     default = {
         item_names.STARTING_MINERALS: 1,
@@ -1770,6 +1771,7 @@ class FillerItemsDistribution(ItemDict):
         item_names.UPGRADE_RESEARCH_SPEED: 1,
         item_names.UPGRADE_RESEARCH_COST: 1,
         item_names.REDUCED_MAX_SUPPLY: 0,
+        item_names.CREDITS: 1,
     }
     valid_keys = default.keys()
     display_name = "Filler Items Distribution"
@@ -1793,6 +1795,73 @@ class FillerItemsDistribution(ItemDict):
                 for item_name in cls.default.keys()
             })
         return super(FillerItemsDistribution, cls).from_any(data)
+
+
+class EnableShop(Toggle):
+    """
+    Adds a shop to the client, where Credits can be spent on items.
+    The shop's offers are replaced each time a mission is beaten.
+    The shop is never required by logic.
+    """
+    display_name = "Enable Shop"
+
+
+class ShopSlots(Range):
+    """
+    Controls how many items the shop offers at a time.
+    """
+    display_name = "Shop Slots"
+    range_start = 1
+    range_end = 20
+    default = 5
+
+
+class ShopStock(Choice):
+    """
+    Controls which items the shop can sell. Filler items are always sold separately from this.
+
+    In Multiworld: The shop sells your items that are still waiting to be found in the multiworld.
+      After buying one, the copy in the multiworld gives Credits when it is found.
+    Left Out: The shop only sells items that were left out of the item pool when the world was generated.
+    """
+    display_name = "Shop Stock"
+    option_in_multiworld = 0
+    option_left_out = 1
+    default = option_in_multiworld
+
+
+class ShopCategoryWeights(OptionCounter):
+    """
+    Controls how likely each shop slot is to be filled from each category.
+    Set a category to 0 to never sell its items.
+    Unit upgrades are only sold for units you already have.
+    """
+    display_name = "Shop Category Weights"
+    min = 0
+    max = 100
+    valid_keys = ShopCategories.ALL_CATEGORIES
+    default = {category: 1 for category in ShopCategories.ALL_CATEGORIES}
+
+
+class CreditsPerMission(Range):
+    """
+    Configures how many Credits are given for beating a mission. Does nothing if the shop is disabled.
+    """
+    display_name = "Credits Per Mission"
+    range_start = 0
+    range_end = 1000
+    default = 100
+
+
+class CreditsPerItem(Range):
+    """
+    Configures how many Credits are given per Credits filler item. Does nothing if the shop is disabled.
+    The frequency of Credits items is controlled by Filler Items Distribution.
+    """
+    display_name = "Credits Per Item"
+    range_start = 0
+    range_end = 1000
+    default = 50
 
 
 class MutatorTrapItemLimit(Range):
@@ -1998,6 +2067,12 @@ class Starcraft2Options(PerGameCommonOptions):
     lowest_maximum_supply: LowestMaximumSupply
     research_cost_reduction_per_item: ResearchCostReductionPerItem
     filler_items_distribution: FillerItemsDistribution
+    enable_shop: EnableShop
+    shop_slots: ShopSlots
+    shop_stock: ShopStock
+    shop_category_weights: ShopCategoryWeights
+    credits_per_mission: CreditsPerMission
+    credits_per_item: CreditsPerItem
     mission_order_scouting: MissionOrderScouting
 
     stability_features: StabilityFeatures
@@ -2107,6 +2182,14 @@ option_groups = [
         LowestMaximumSupply,
         ResearchCostReductionPerItem,
         FillerItemsDistribution,
+    ]),
+    OptionGroup("Shop", [
+        EnableShop,
+        ShopSlots,
+        ShopStock,
+        ShopCategoryWeights,
+        CreditsPerMission,
+        CreditsPerItem,
     ]),
     OptionGroup("Inclusions & Exclusions", [
         LockedItems,

@@ -79,6 +79,15 @@ without getting stuck in odd places.
 By default, any of StarCraft 2's items (specified above) can be in another player's world. 
 See the [Advanced YAML Guide](/tutorial/Archipelago/advanced_settings/en) for more information on how to change this.
 
+## What is the StarCraft 2 Shop?
+
+If `enable_shop` is turned on, the client has a StarCraft 2 Shop tab where Credits can be spent on items. 
+Credits come from beating missions and from Credits filler items. Beating a mission also replaces the shop's offers.
+
+By default, the shop sells your items that are still waiting to be found in the multiworld. If you buy one, the copy in 
+the multiworld gives Credits when it is found. With `shop_stock: left_out`, the shop instead sells items that were left 
+out of the item pool. Buying from the shop is never required to complete a world.
+
 ## Unique Local Commands
 
 The following commands are only available when using the StarCraft 2 Client to play with Archipelago. 
