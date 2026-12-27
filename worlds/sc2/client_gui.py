@@ -24,7 +24,7 @@ from kivy.uix.textinput import TextInput
 from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.tooltip import MDTooltip
 from kivy.uix.scrollview import ScrollView
-from kivy.properties import StringProperty, BooleanProperty, NumericProperty
+from kivy.properties import StringProperty, BooleanProperty, ColorProperty, NumericProperty
 
 from .client import (
     SC2Context, MissionAvailabilityInfo, 
@@ -141,6 +141,7 @@ class ShopCard(BoxLayout):
     item_name = StringProperty("")
     category = StringProperty("")
     description = StringProperty("")
+    background_colour = ColorProperty((0.15, 0.15, 0.15, 1))
 
 
 class ShopIconPlaceholder(Label):
@@ -748,8 +749,15 @@ class SC2Manager(GameManager):
         card = ShopCard(
             item_name=item_name,
             category=get_shop_category(item_name) or "",
-            description=item_descriptions.get(item_name, ""),
+            description=inspect.cleandoc(item_descriptions.get(item_name, "")),
         )
+        race_colour = {
+            SC2Race.TERRAN: self.ctx.settings.client.terran_button_colour,
+            SC2Race.ZERG: self.ctx.settings.client.zerg_button_colour,
+            SC2Race.PROTOSS: self.ctx.settings.client.protoss_button_colour,
+        }.get(item_tables.item_table[item_name].race)
+        if race_colour is not None:
+            card.background_colour = (race_colour.r, race_colour.g, race_colour.b, 1)
         if icon_file is not None:
             card.ids.icon_area.add_widget(Image(source=icon_file))
         else:

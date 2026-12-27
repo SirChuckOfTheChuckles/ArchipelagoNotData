@@ -59,7 +59,6 @@
             size_hint_y: None
             height: self.minimum_height
             row_default_height: dp(250)
-            row_force_default: True
             spacing: dp(10)
             padding: [0, 0, dp(16), 0]
 
@@ -67,43 +66,54 @@
     orientation: 'vertical'
     padding: dp(10)
     spacing: dp(8)
+    # Rows of cards grow to fit their longest text
+    size_hint_min_y: self.minimum_height
     canvas.before:
         Color:
-            rgba: (0.15, 0.15, 0.15, 1)
+            rgba: root.background_colour
         Rectangle:
             pos: self.pos
             size: self.size
     BoxLayout:
         size_hint_y: None
-        height: dp(64)
+        height: max(dp(64), titles.minimum_height)
         spacing: dp(10)
         BoxLayout:
             id: icon_area
-            size_hint_x: None
-            width: dp(64)
+            size_hint: None, None
+            size: dp(64), dp(64)
+            pos_hint: {'top': 1}
         BoxLayout:
+            id: titles
             orientation: 'vertical'
+            spacing: dp(4)
+            size_hint_y: None
+            height: self.minimum_height
+            pos_hint: {'top': 1}
             Label:
                 text: root.item_name
-                text_size: self.size
+                text_size: self.width, None
+                size_hint_y: None
+                height: self.texture_size[1]
                 halign: 'left'
-                valign: 'middle'
                 bold: True
-                shorten: True
-                shorten_from: 'right'
+                font_size: sp(18.5)
             Label:
                 text: root.category
-                text_size: self.size
+                text_size: self.width, None
+                size_hint_y: None
+                height: self.texture_size[1]
                 halign: 'left'
-                valign: 'middle'
+                font_size: sp(18.5)
                 color: (0.7, 0.7, 0.7, 1)
     Label:
         text: root.description
-        text_size: self.size
+        text_size: self.width, None
+        size_hint_y: None
+        height: self.texture_size[1]
         halign: 'left'
-        valign: 'top'
-        font_size: sp(13)
-        shorten: False
+        font_size: sp(19.5)
+    Widget:
     ShopBuyButton:
         id: buy_button
         size_hint_y: None
