@@ -17,13 +17,14 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.lang import Builder
 from kivy.metrics import dp
+from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.textinput import TextInput
 from kivymd.uix.menu import MDDropdownMenu
 from kivymd.uix.tooltip import MDTooltip
 from kivy.uix.scrollview import ScrollView
-from kivy.properties import StringProperty, BooleanProperty, NumericProperty
+from kivy.properties import StringProperty, BooleanProperty, ColorProperty, NumericProperty
 
 from .client import (
     SC2Context, MissionAvailabilityInfo, 
@@ -42,7 +43,11 @@ from . import locations
 from .locations import LocationType
 from .options import LocationInclusion, MissionOrderScouting
 from . import SC2World
-from .apclient import setting_types
+from .apclient import icon_cache, setting_types
+from .apclient.shop import OfferStatus
+from .item import item_tables
+from .item.item_icons import get_item_icon
+from .item.shop_prices import get_shop_category
 
 
 logger = logging.getLogger("Starcraft2")
@@ -124,6 +129,26 @@ class ColumnContent(GridLayout):
     pass
 
 class MissionSearchInput(TextInput):
+    pass
+
+
+class ShopLayout(BoxLayout):
+    credits_text = StringProperty("")
+    message = StringProperty("")
+
+
+class ShopCard(BoxLayout):
+    item_name = StringProperty("")
+    category = StringProperty("")
+    description = StringProperty("")
+    background_colour = ColorProperty((0.15, 0.15, 0.15, 1))
+
+
+class ShopIconPlaceholder(Label):
+    pass
+
+
+class ShopBuyButton(Button):
     pass
 
 
@@ -218,6 +243,8 @@ class SC2Manager(GameManager):
     refresh_from_launching = True
     pending_redraw = True
     first_mission = ""
+    shop_layout: ShopLayout | None = None
+    last_shop_state: tuple | None = None
     ctx: SC2Context
 
     def __init__(self, ctx: SC2Context) -> None:
@@ -268,7 +295,11 @@ class SC2Manager(GameManager):
         self.campaign_panel = MultiCampaignLayout()
         campaign_scroll.add_widget(self.campaign_panel)
 
+        self.shop_layout = ShopLayout()
+        self.add_client_tab("StarCraft 2 Shop", self.shop_layout)
+
         Clock.schedule_interval(self.build_mission_table, 0.5)
+        Clock.schedule_interval(self.build_shop, 0.5)
 
         return container
 
@@ -673,6 +704,74 @@ class SC2Manager(GameManager):
             text = "* " + text + " *"
 
         return text, tooltip
+
+    def build_shop(self, dt) -> None:
+        assert self.shop_layout is not None
+        shop = self.ctx.shop
+        offers: list[tuple[int, int, OfferStatus, str | None]] = []
+        if self.ctx.slot is None:
+            message = "Connect to a world to see its shop here."
+        elif shop is None:
+            message = "The shop is not enabled in this world."
+        elif not self.ctx.shop_loaded or shop.offers is None:
+            message = "Loading the shop..."
+        elif not shop.offers["items"]:
+            message = "Nothing is for sale right now. Beat a mission to check for new items."
+        else:
+            message = "Beat a mission to get new offers."
+            owned = shop.received + shop.extra_items()
+            for slot in range(len(shop.offers["items"])):
+                item_id = shop.get_item(slot)
+                status = shop.get_status(slot)
+                level = owned[item_id] + (status not in (OfferStatus.SOLD, OfferStatus.ALREADY_OWNED))
+                icon = get_item_icon(item_tables.lookup_id_to_name[item_id], level)
+                icon_file = icon_cache.get_icon_file(icon) if icon is not None else None
+                offers.append((item_id, shop.get_price(slot), status, icon_file))
+        has_credits = shop is not None and self.ctx.shop_loaded and self.ctx.slot is not None
+        credits_text = f"Credits: {shop.credits()}" if has_credits else ""
+
+        # Only rebuild when something changed, so that buttons aren't replaced while they're clicked
+        state = (credits_text, message, tuple(offers), self.ctx.shop_pending_purchase)
+        if state == self.last_shop_state:
+            return
+        self.last_shop_state = state
+
+        self.shop_layout.credits_text = credits_text
+        self.shop_layout.message = message
+        self.shop_layout.ids.offers.clear_widgets()
+        for slot, (item_id, price, status, icon_file) in enumerate(offers):
+            self.shop_layout.ids.offers.add_widget(self.create_shop_card(slot, item_id, price, status, icon_file))
+
+    def create_shop_card(
+        self, slot: int, item_id: int, price: int, status: OfferStatus, icon_file: str | None
+    ) -> ShopCard:
+        item_name = item_tables.lookup_id_to_name[item_id]
+        card = ShopCard(
+            item_name=item_name,
+            category=get_shop_category(item_name) or "",
+            description=inspect.cleandoc(item_descriptions.get(item_name, "")),
+        )
+        race_colour = {
+            SC2Race.TERRAN: self.ctx.settings.client.terran_button_colour,
+            SC2Race.ZERG: self.ctx.settings.client.zerg_button_colour,
+            SC2Race.PROTOSS: self.ctx.settings.client.protoss_button_colour,
+        }.get(item_tables.item_table[item_name].race)
+        if race_colour is not None:
+            card.background_colour = (race_colour.r, race_colour.g, race_colour.b, 1)
+        if icon_file is not None:
+            card.ids.icon_area.add_widget(Image(source=icon_file))
+        else:
+            card.ids.icon_area.add_widget(ShopIconPlaceholder(text=item_name[:1]))
+        buy_button = card.ids.buy_button
+        buy_button.disabled = status != OfferStatus.AVAILABLE or bool(self.ctx.shop_pending_purchase)
+        if status == OfferStatus.SOLD:
+            buy_button.text = "Sold"
+        elif status == OfferStatus.ALREADY_OWNED:
+            buy_button.text = "Already found"
+        else:
+            buy_button.text = f"Buy for {price} Credits"
+        buy_button.bind(on_release=lambda _button: self.ctx.buy_shop_item(slot))
+        return card
 
     def mission_callback(self, button: MissionButton) -> None:
         if button.last_touch.button == 'right':

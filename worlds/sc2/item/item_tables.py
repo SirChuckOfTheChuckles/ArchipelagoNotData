@@ -40,6 +40,7 @@ SPEAR_OF_ADUN = "Spear of Adun Item"
 KERRIGAN_UPGRADE = "Kerrigan Upgrade"
 NOVA_UPGRADE = "Nova Upgrade"
 ARTANIS_UPGRADE = "Artanis Upgrade"
+USER_FILLER = "Filler"
 USER_TRAP = "Trap"
 USER_KEY = "Key"
 
@@ -425,6 +426,7 @@ item_table = {
     item_names.REDUCED_MAX_SUPPLY:           ItemData(1850, ANY, quantity=0, apclass=CLASS_TRAP, user_class=USER_TRAP),
     item_names.MINERAL_FIELD_SIZE:           ItemData(1809, ANY, quantity=0, apclass=FILLER),
     item_names.VESPENE_GEYSER_SIZE:          ItemData(1810, ANY, quantity=0, apclass=FILLER),
+    item_names.CREDITS:                      ItemData(1811, ANY, quantity=0, apclass=FILLER),
 
 
     # Mutators

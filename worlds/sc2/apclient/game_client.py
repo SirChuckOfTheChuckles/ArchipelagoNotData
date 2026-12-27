@@ -571,7 +571,7 @@ class MissionClient:
                 kill_pid(self.sc2_pid, False)
                 return
 
-        if self.last_received_update < len(self.ctx.items_received):
+        if self.last_received_update < len(self.ctx.items_received) or self.ctx.pending_tech_update:
             current_items = calculate_items(self.ctx, self.mission_id)
             missions_beaten = self.missions_beaten_count()
             kerrigan_level = get_kerrigan_level(self.ctx, current_items, missions_beaten, self.mission_id)
@@ -582,6 +582,7 @@ class MissionClient:
                 logger.error(error.message)
                 return
             self.last_received_update = len(self.ctx.items_received)
+            self.ctx.pending_tech_update = False
 
         if game_state & 1:
             if not self.mission_checks_blocked and game_state & (1 << 1) and not self.mission_completed:
@@ -732,9 +733,7 @@ class MissionClient:
         return result
 
     def missions_beaten_count(self) -> int:
-        return len([
-            location for location in self.ctx.checked_locations if location % locations.VICTORY_MODULO == 0
-        ])
+        return self.ctx.missions_beaten_count()
 
     def get_colors(self) -> str:
         self.ctx.pending_color_update = False
@@ -1204,6 +1203,8 @@ compat_stimpack_to_medpack: dict[str, str] = {
 
 def calculate_items(ctx: 'SC2Context', mission_id: int) -> dict[SC2Race, list[int]]:
     items = ctx.items_received.copy()
+    if ctx.shop is not None:
+        items.extend(NetworkItem(item_id, 0, 0, 0) for item_id in ctx.shop.extra_items().elements())
     item_list = item_tables.item_table
     def create_network_item(item_name: str) -> NetworkItem:
         return NetworkItem(item_list[item_name].code, 0, 0, 0)

@@ -31,6 +31,27 @@ class StabilityOptions:
         ITEM_RE_INCLUSION,
     )
 
+
+class ShopCategories:
+    UNITS = "New Units"
+    UNIT_UPGRADES = "Unit Upgrades"
+    HERO_UPGRADES = "Hero Upgrades"
+    GLOBAL_UPGRADES = "Global Upgrades"
+    WEAPON_ARMOR = "Weapon/Armor Upgrades"
+    SPEAR_OF_ADUN = "Spear of Adun"
+    FILLER = "Filler Items"
+
+    ALL_CATEGORIES = (
+        UNITS,
+        UNIT_UPGRADES,
+        HERO_UPGRADES,
+        GLOBAL_UPGRADES,
+        WEAPON_ARMOR,
+        SPEAR_OF_ADUN,
+        FILLER,
+    )
+
+
 mutators = {
     item_names.MUTATOR_GHOST_SPAWN: 5,
     item_names.MUTATOR_VOID_DUPLICATE: 5,

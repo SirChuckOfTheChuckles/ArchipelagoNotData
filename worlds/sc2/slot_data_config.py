@@ -1,14 +1,27 @@
 
 import uuid
+from collections import Counter
 from typing import TYPE_CHECKING, TypedDict, NotRequired, Required, Any, Literal
 from . import options, mission_tables, tables, locations
-from .item import classification_to_name
+from .item import classification_to_name, item_names, item_tables
 from ..AutoWorld import AutoWorldRegister
 
 
 if TYPE_CHECKING:
     from BaseClasses import MultiWorld, Item
     from . import SC2World
+
+
+class ShopSlotData(TypedDict):
+    slots: int
+    stock_type: int
+    category_weights: dict[str, int]
+    credits_per_mission: int
+    credits_per_item: int
+    stock: dict[str, int]
+    """Item ID -> amount. JSON doesn't allow integer keys."""
+    filler: list[int]
+    """IDs of filler items that can be sold any number of times"""
 
 
 class Sc2SlotDataDict(TypedDict, total=False):
@@ -69,6 +82,9 @@ class Sc2SlotDataDict(TypedDict, total=False):
     lowest_maximum_supply: int
     research_cost_reduction_per_item: int
 
+    # Shop
+    shop: ShopSlotData  # not present => shop is disabled
+
     # Mutators
     mutation_rate_source: int
     mutation_rate_limit: int
@@ -105,6 +121,10 @@ class Sc2SlotDataDictV3(TypedDict):
     nova_covert_ops_only: NotRequired[int]
 
 
+# Item classes that aren't part of the shop's stock. Filler is sold separately, in unlimited amounts
+UNSOLD_CLASSES = (item_tables.USER_FILLER, item_tables.USER_TRAP, item_tables.USER_KEY)
+
+
 def pack_hero_presence(presence: dict[mission_tables.SC2Mission, tables.HeroFlag]) -> dict[str, int]:
     result: dict[str, int] = {}
     for mission, hero_flag in presence.items():
@@ -120,6 +140,48 @@ def get_sc2_world_id(multiworld: 'MultiWorld') -> str:
         world_id = uuid.uuid4().hex
         setattr(multiworld, "_sc2_world_id", world_id)
     return world_id
+
+
+def count_items_in_multiworld(world: 'SC2World') -> Counter[str]:
+    """Counts all items this player starts with or can find, including through item links"""
+    multiworld = world.multiworld
+    # Items of an item link belong to a separate group player, and each member receives a copy
+    receiving_players = {world.player}.union(
+        group_id for group_id, group in multiworld.groups.items() if world.player in group["players"]
+    )
+    result = Counter(
+        location.item.name for location in multiworld.get_filled_locations()
+        if location.item.player in receiving_players and location.item.code is not None
+    )
+    for player in receiving_players:
+        result.update(item.name for item in multiworld.precollected_items[player])
+    return result
+
+
+def get_shop_slot_data(world: 'SC2World') -> ShopSlotData:
+    if world.options.shop_stock == options.ShopStock.option_left_out:
+        stock = world.left_out_items
+    else:
+        stock = count_items_in_multiworld(world)
+    return {
+        "slots": int(world.options.shop_slots),
+        "stock_type": int(world.options.shop_stock),
+        "category_weights": dict(world.options.shop_category_weights.value),
+        "credits_per_mission": int(world.options.credits_per_mission),
+        "credits_per_item": int(world.options.credits_per_item),
+        "stock": {
+            str(item_tables.item_table[item_name].code): amount
+            for item_name, amount in stock.items()
+            if item_tables.item_table[item_name].user_class not in UNSOLD_CLASSES
+        },
+        "filler": [
+            item_tables.item_table[item_name].code
+            for item_name, weight in world.filler_items_distribution.items()
+            if weight > 0
+            and item_name != item_names.CREDITS
+            and item_tables.item_table[item_name].user_class == item_tables.USER_FILLER
+        ],
+    }
 
 
 def fill_slot_data(world: 'SC2World') -> Sc2SlotDataDict:
@@ -182,6 +244,9 @@ def fill_slot_data(world: 'SC2World') -> Sc2SlotDataDict:
     slot_data["lowest_maximum_supply"] = int(world.options.lowest_maximum_supply)
     slot_data["research_cost_reduction_per_item"] = int(world.options.research_cost_reduction_per_item)
     slot_data["difficulty_damage_modifier"] = int(world.options.difficulty_damage_modifier)
+
+    if world.options.enable_shop:
+        slot_data["shop"] = get_shop_slot_data(world)
 
     slot_data["mutation_rate_source"] = int(world.options.mutation_rate_source)
     slot_data["mutation_rate_limit"] = int(world.options.mutation_rate_limit)
