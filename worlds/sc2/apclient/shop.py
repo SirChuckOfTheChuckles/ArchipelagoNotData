@@ -4,12 +4,16 @@ see `SC2Context` in client.py for that.
 
 The shop's state is split into two data storage entries on the server:
 * Offers: `{"roll": <missions beaten when the offers were made>, "items": [<item ID>, ...]}`
-* Purchases: `{"<roll>:<slot>": [<item ID>, <price paid>], ...}`
+* Purchases: `[[<purchase number>, "<roll>:<slot>", <item ID>, <price paid>], ...]`
+
+Clients only ever append to the purchases. If several clients of the same slot buy something at the same time,
+their purchases have the same number. Every client then counts the first one and ignores the others,
+so credits can't be spent twice.
 
 Credits are never stored. They're calculated from beaten missions, received items, and purchases.
 """
 from collections import Counter
-from typing import TYPE_CHECKING, Any, Mapping
+from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from dataclasses import dataclass, field
 import enum
 import random
@@ -51,7 +55,8 @@ class Shop:
     received: Counter[int] = field(default_factory=Counter)
     missions_beaten: int = 0
     offers: dict[str, Any] | None = None
-    purchases: dict[str, list[int]] = field(default_factory=dict)
+    purchases: dict[str, tuple[int, int]] = field(default_factory=dict)
+    """Counted purchases in order. Purchase key -> item ID and price paid"""
 
     def __post_init__(self) -> None:
         self.stock: dict[int, int] = {int(item_id): amount for item_id, amount in self.slot_data["stock"].items()}
@@ -166,13 +171,17 @@ class Shop:
             return OfferStatus.TOO_EXPENSIVE
         return OfferStatus.AVAILABLE
 
-    def create_purchase(self, slot: int) -> dict[str, list[int]]:
-        """The entry to add to the purchases in data storage"""
+    def create_purchase(self, slot: int) -> list[Any]:
+        """The entry to append to the purchases in data storage"""
         assert self.offers is not None
-        return {self.purchase_key(slot): [self.offers["items"][slot], self.get_price(slot)]}
+        return [len(self.purchases), self.purchase_key(slot), self.offers["items"][slot], self.get_price(slot)]
 
     def load_offers(self, value: Mapping[str, Any] | None) -> None:
         self.offers = dict(value) if value else None
 
-    def load_purchases(self, value: Mapping[str, list[int]] | None) -> None:
-        self.purchases = dict(value) if value else {}
+    def load_purchases(self, value: Iterable[list[Any]] | None) -> None:
+        self.purchases = {}
+        for number, purchase_key, item_id, price in value or ():
+            # Any other number means that the buyer didn't know about an earlier purchase yet
+            if number == len(self.purchases) and purchase_key not in self.purchases:
+                self.purchases[purchase_key] = (item_id, price)

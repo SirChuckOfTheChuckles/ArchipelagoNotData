@@ -92,7 +92,7 @@ TRADE_LOCK_WAIT_LIMIT = 540000 / 1.4 # Time in ms that the client may spend tryi
 
 # Shop
 SHOP_DATASTORAGE_OFFERS = "SC2_ShopOffers_" # + Team + _ + Slot
-SHOP_DATASTORAGE_PURCHASES = "SC2_ShopPurchases_" # + Team + _ + Slot
+SHOP_DATASTORAGE_PURCHASES = "SC2_ShopPurchaseList_" # + Team + _ + Slot
 
 # Games
 STARCRAFT2 = "Starcraft 2"
@@ -1378,19 +1378,26 @@ class SC2Context(CommonContext):
         async_start(self.send_msgs([{
             "cmd": "Set",
             "key": self.shop_storage_purchases(),
-            "default": {},
+            "default": [],
             "want_reply": True,
-            "operations": [{"operation": "update", "value": self.shop.create_purchase(slot)}],
+            "operations": [{"operation": "add", "value": [self.shop.create_purchase(slot)]}],
         }]))
 
-    def load_shop_purchases(self, purchases: dict[str, list[int]]) -> None:
+    def load_shop_purchases(self, purchases: list[list[Any]]) -> None:
         assert self.shop is not None
-        new_purchases = [purchase for key, purchase in purchases.items() if key not in self.shop.purchases]
+        previous_amount = len(self.shop.purchases)
         self.shop.load_purchases(purchases)
-        if self.shop_pending_purchase in purchases:
-            self.shop_pending_purchase = ""
+        new_purchases = list(self.shop.purchases.values())[previous_amount:]
         for item_id, price in new_purchases:
             sc2_logger.info(f"Bought {self.item_names.lookup_in_game(item_id)} for {price} Credits.")
+        if new_purchases and self.shop_pending_purchase:
+            # Any new purchase settles the pending one, because only one of them can have the next number
+            if self.shop_pending_purchase not in self.shop.purchases:
+                sc2_logger.info(
+                    "Your purchase was cancelled because another client bought something at the same time. "
+                    "No Credits were spent on it."
+                )
+            self.shop_pending_purchase = ""
         self.refresh_owned_items()
 
     def refresh_owned_items(self) -> None:

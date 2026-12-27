@@ -39,7 +39,7 @@ def make_shop(
 
 
 def buy(shop: Shop, item_name: str, price: int = 0) -> None:
-    shop.purchases[f"test:{len(shop.purchases)}"] = [get_id(item_name), price]
+    shop.purchases[f"test:{len(shop.purchases)}"] = (get_id(item_name), price)
 
 
 class TestShopRules(unittest.TestCase):
@@ -123,15 +123,33 @@ class TestShopRules(unittest.TestCase):
         self.assertEqual(shop.get_status(0), OfferStatus.TOO_EXPENSIVE)
         shop.missions_beaten = price // 100
         self.assertEqual(shop.get_status(0), OfferStatus.AVAILABLE)
-        shop.load_purchases(shop.create_purchase(0))
+        shop.load_purchases([shop.create_purchase(0)])
         self.assertEqual(shop.get_status(0), OfferStatus.SOLD)
         self.assertEqual(shop.credits(), 0)
-        shop.load_purchases({})
+        shop.load_purchases([])
         shop.received[get_id(item_names.MARINE)] = 1
         self.assertEqual(shop.get_status(0), OfferStatus.ALREADY_OWNED)
 
 
 class TestShopTables(unittest.TestCase):
+    def test_simultaneous_purchases_only_count_the_first(self) -> None:
+        shop = make_shop({item_names.MARINE: 1, item_names.ZEALOT: 1}, missions_beaten=5)
+        shop.load_offers(shop.create_offers())
+        first, second = shop.create_purchase(0), shop.create_purchase(1)
+        self.assertEqual(first[0], second[0])
+
+        shop.load_purchases([first, second])
+        self.assertEqual(list(shop.purchases), [first[1]])
+        self.assertEqual(shop.credits(), 0)
+        self.assertEqual(shop.get_status(1), OfferStatus.TOO_EXPENSIVE)
+
+        # The ignored purchase doesn't get in the way of buying the item later
+        shop.missions_beaten = 10
+        retry = shop.create_purchase(1)
+        shop.load_purchases([first, second, retry])
+        self.assertEqual(list(shop.purchases), [first[1], second[1]])
+        self.assertEqual(shop.credits(), 0)
+
     def test_all_categories_have_prices(self) -> None:
         self.assertEqual(set(shop_prices.CATEGORY_PRICES), set(ShopCategories.ALL_CATEGORIES))
 
